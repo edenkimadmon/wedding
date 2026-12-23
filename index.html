@@ -498,8 +498,12 @@ function settingsForm(){
 function bar(items,aria){return `<div class="bar" role="img" aria-label="${esc(aria)}">${items.filter(i=>i[0]>0).map(([w,c])=>`<i style="width:${w}%;background:${c}"></i>`).join('')}</div>`}
 const pct=(n,d)=>d>0?Math.min(100,n/d*100):0;
 
+function perHead(g,b){
+  const n=g.est;
+  return {n,cost:n>0?b.cost/n:0,target:n>0&&b.target?b.target/n:0,rows:n>0};
+}
 function homeHtml(){
-  const g=guestStats(),b=budgetStats();
+  const g=guestStats(),b=budgetStats(),ph=perHead(g,b);
   const date=S.settings.date;let hero='';
   if(date){const d=dayDiff(date);hero=d>0?`<span class="big">${d}</span><span class="lbl">ימים לחתונה · ${esc(fmtDate(date))}</span>`:d===0?`<span class="big">היום!</span><span class="lbl">${esc(fmtDate(date))}</span>`:`<span class="lbl">החתונה הייתה ב-${esc(fmtDate(date))}</span>`}
   else hero=`<button class="btn ghost" data-a="settings" type="button">קבעו תאריך חתונה</button>`;
@@ -521,6 +525,9 @@ function homeHtml(){
     <div class="kv"><span>שולם</span><b>${fmt(b.paid)}</b></div>
     <div class="kv"><span>נותר לתשלום</span><b>${fmt(b.left)}</b></div>
     ${b.target?`<div class="kv"><span>תקציב יעד</span><b>${fmt(b.target)}</b></div><div class="kv"><span>${b.cost>b.target?'חריגה מהתקציב':'נשאר בתקציב'}</span><b style="color:${b.cost>b.target?'var(--bad)':'var(--good)'}">${fmt(Math.abs(b.target-b.cost))}</b></div>`:''}</section>
+  <section class="panel"><h2>עלות לראש</h2>
+    <div class="kv"><span>אומדן הגעה</span><b>${g.est} אורחים</b></div>
+    ${ph.rows?`<div class="kv"><span>עלות לראש לפי הספקים</span><b>${fmt(Math.round(ph.cost))}</b></div>${ph.target?`<div class="kv"><span>עלות לראש לפי תקציב היעד</span><b>${fmt(Math.round(ph.target))}</b></div>`:''}<p class="muted" style="font-size:12.5px;margin:6px 0 0">מחושב מעלות הספקים שהוזנו עד עכשיו (${fmt(b.cost)}). סעיפים שעוד לא נסגרו לא נכללים.</p>`:'<span class="muted">אין עדיין אומדן הגעה.</span>'}</section>
   <section class="panel"><h2>משימות <a href="#tasks">לרשימה</a></h2>
     <div class="kv"><span>הושלמו</span><b>${doneT} מתוך ${S.tasks.length}</b></div>
     <div class="mini">${cats.map(c=>{const ts=S.tasks.filter(t=>(t.category||'אחר')===c),d=ts.filter(t=>t.status==='done').length;
