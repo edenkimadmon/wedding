@@ -1,7 +1,7 @@
-// מלאו את הערכים מ-Firebase (Project settings > Your apps > Config), לפי המדריך.
+// הערכים מ-Firebase (Project settings > Your apps > Config).
 window.FIREBASE_CONFIG = {
-  apiKey: "PASTE_API_KEY",
-  authDomain: "PASTE_PROJECT_ID.firebaseapp.com",
-  projectId: "PASTE_PROJECT_ID",
-  appId: "PASTE_APP_ID"
+  apiKey: "AIzaSyActZe-fk8YGjBXHOVQLJo-i9QvQ8Ixf7o",
+  authDomain: "wedding-87941.firebaseapp.com",
+  projectId: "wedding-87941",
+  appId: "1:668088608544:web:fb8707974997d687a25945"
 };
