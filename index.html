@@ -16,6 +16,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js"></script>
 <script src="firebase-config.js"></script>
 <style>
 :root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -399,6 +400,7 @@ async function maybeMigrate(){
 function afterData(){
   if(!ready.settings||!COLS.every(k=>ready[k]))return;
   maybeMigrate();loadBg();if(!myKey())askWho();else dueCheck();
+  if(!pushDone&&'Notification' in window&&Notification.permission==='granted'){pushDone=true;registerPush()}
 }
 
 /* ---------- reminders ---------- */
@@ -485,6 +487,19 @@ function dueCheck(){
     <div class="actions"><button class="btn" data-a="rem-done" data-id="${esc(r.id)}" type="button">בוצע</button><button class="btn ghost" data-a="rem-snooze" data-id="${esc(r.id)}" type="button">הזכירו לי בעוד שעה</button><button class="btn ghost" data-a="rem-dismiss" data-id="${esc(r.id)}" type="button">סגירה</button></div></div>`;
 }
 const remAfter=()=>{remShown=null;closeModal();setTimeout(dueCheck,300)};
+
+/* ---------- push: register this device so the server can send reminders ---------- */
+let pushDone=false;
+async function registerPush(){
+  try{
+    if(!window.FCM_VAPID_KEY||!('Notification' in window)||Notification.permission!=='granted'||!navigator.serviceWorker||!firebase.messaging||!firebase.messaging.isSupported())return false;
+    const reg=await navigator.serviceWorker.ready;
+    const token=await firebase.messaging().getToken({vapidKey:window.FCM_VAPID_KEY,serviceWorkerRegistration:reg});
+    if(!token)return false;
+    await db.doc('devices/'+token.replace(/[^\w-]/g,'_')).set({token,email:myEmail(),key:myKey(),at:Date.now(),ua:navigator.userAgent.slice(0,120)},{merge:true});
+    return true;
+  }catch(e){return false}
+}
 
 /* ---------- categories dialog ---------- */
 function catsDialog(){
@@ -983,7 +998,13 @@ const A={
   'rem-done':d=>{patchDoc('reminders',d.id,{done:true});remAfter()},
   'rem-snooze':d=>{const r=S.reminders.find(x=>x.id===d.id),a=ackGet();if(r){a[r.id]={key:remKey(r),until:Date.now()+36e5};ackSet(a)}remAfter()},
   'rem-dismiss':d=>{const r=S.reminders.find(x=>x.id===d.id),a=ackGet();if(r){a[r.id]={key:remKey(r),until:0};ackSet(a)}remAfter()},
-  'enable-notif':()=>{try{Notification.requestPermission().then(()=>renderAll())}catch(e){}},
+  'enable-notif':async()=>{
+    try{
+      const p=await Notification.requestPermission();
+      if(p==='granted'){pushDone=true;const ok=await registerPush();toast(ok?'ההתראות הופעלו במכשיר הזה.':window.FCM_VAPID_KEY?'ההרשאה אושרה, אבל ההרשמה להתראות נכשלה. נסו שוב בעוד רגע.':'ההרשאה אושרה. חסר מפתח התראות בקובץ firebase-config.js.')}
+    }catch(e){}
+    renderAll();
+  },
   'pick-bg':()=>$('#bgfile').click(),
   'rm-bg':removeBg,
   iam:async d=>{const m=myEmail();if(!m)return;const o=d.k==='a'?{emailA:m}:{emailB:m};
@@ -1068,7 +1089,7 @@ async function init(){
     $('#gate').hidden=false;$('#g-google').hidden=true;$('#g-form').hidden=true;
     gateErr('האתר עוד לא חובר ל-Firebase. מלאו את הערכים בקובץ firebase-config.js לפי המדריך.');return;
   }
-  firebase.initializeApp(cfg);
+  firebase.initializeApp(Object.assign({messagingSenderId:String(cfg.appId||'').split(':')[1]},cfg));
   const auth=firebase.auth();db=firebase.firestore();
   try{await db.enablePersistence({synchronizeTabs:true})}catch(e){}
   $('#g-google').addEventListener('click',async()=>{gateErr('');try{await auth.signInWithPopup(new firebase.auth.GoogleAuthProvider())}catch(e){gateErr(authMsg(e))}});

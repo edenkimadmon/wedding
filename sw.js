@@ -20,8 +20,17 @@ self.addEventListener('fetch', e => {
   );
 });
 
-// לחיצה על התראת תזכורת פותחת את האפליקציה
+// התראת push מהשרת (FCM). כל push חייב להציג התראה.
+self.addEventListener('push', e => {
+  let p = {};
+  try { p = e.data ? e.data.json() : {}; } catch (_) { p = {}; }
+  const d = p.data || p.notification || p;
+  e.waitUntil(self.registration.showNotification(d.title || 'תזכורת', {
+    body: d.body || '', tag: d.tag || 'reminder', icon: 'icon-192.png', badge: 'icon-192.png', dir: 'rtl', lang: 'he', data: { url: d.url || './' }
+  }));
+});
+// לחיצה על ההתראה פותחת את האפליקציה
 self.addEventListener('notificationclick', e => {
   e.notification.close();
-  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(l => l.length ? l[0].focus() : self.clients.openWindow('./')));
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(l => l.length ? l[0].focus() : self.clients.openWindow((e.notification.data && e.notification.data.url) || './')));
 });
