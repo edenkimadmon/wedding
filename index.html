@@ -398,7 +398,7 @@ async function maybeMigrate(){
 }
 function afterData(){
   if(!ready.settings||!COLS.every(k=>ready[k]))return;
-  maybeMigrate();loadBg();if(!myKey())askWho();
+  maybeMigrate();loadBg();if(!myKey())askWho();else dueCheck();
 }
 
 /* ---------- reminders ---------- */
@@ -424,7 +424,7 @@ function remPanel(){
   const f=ui.rf;
   const open=S.reminders.filter(r=>!r.done&&(f==='all'||remMine(r))).sort(remSort);
   const chips=[['mine','שלי'],['all','כולם']].map(([v,l])=>`<button type="button" class="chip${f===v?' on':''}" data-a="rem-filter" data-v="${v}">${l}</button>`).join('');
-  return `<section class="panel wide"><h2>תזכורות <span class="actions">${chips}<button class="btn sm" data-a="add-rem" type="button">תזכורת חדשה</button></span></h2>
+  return `<section class="panel wide"><h2>תזכורות <span class="actions">${chips}${('Notification' in window&&Notification.permission==='default')?'<button type="button" class="chip" data-a="enable-notif">הפעלת התראות</button>':''}<button class="btn sm" data-a="add-rem" type="button">תזכורת חדשה</button></span></h2>
     ${open.length?`<div class="rows flat">${open.slice(0,5).map(remRow).join('')}</div>${open.length>5?`<button type="button" class="btn ghost sm" style="margin-top:10px" data-a="open-rems">כל התזכורות (${open.length})</button>`:''}`
     :'<p class="muted" style="margin:0">אין תזכורות פתוחות. אפשר להוסיף תזכורת לעצמך, לבן או לבת הזוג, או לשניכם.</p>'}</section>`;
 }
@@ -455,6 +455,36 @@ function reminderForm(r){
     onSave:vals=>setDoc('reminders',edit?r.id:uid(),Object.assign({},edit?clean(r):{done:false},vals)),
     onDelete:edit?()=>delDoc('reminders',r.id):null});
 }
+
+/* ---------- due reminders: popup + system notification while the app is running ---------- */
+const ackKey='remAck_v1';
+const ackGet=()=>{try{return JSON.parse(localStorage.getItem(ackKey)||'{}')}catch(e){return {}}};
+const ackSet=o=>{try{localStorage.setItem(ackKey,JSON.stringify(o))}catch(e){}};
+const dueAt=r=>new Date(r.date+'T'+(r.time||'09:00')+':00');
+let remShown=null;
+function dueNow(){
+  if(!allReady||dbFailed)return null;
+  const ack=ackGet(),now=Date.now();
+  return S.reminders.filter(r=>!r.done&&r.date&&remMine(r)&&dueAt(r).getTime()<=now&&!(ack[r.id]&&ack[r.id].key===remKey(r)&&(ack[r.id].until===0||ack[r.id].until>now))).sort(remSort)[0]||null;
+}
+function notifySys(r){
+  try{
+    if(!('Notification' in window)||Notification.permission!=='granted')return;
+    const opts={body:(r.time?r.time+' · ':'')+whoLabel(r.who||'both'),tag:'rem-'+r.id,icon:'icon-192.png',dir:'rtl',lang:'he'};
+    if(navigator.serviceWorker&&navigator.serviceWorker.ready)navigator.serviceWorker.ready.then(reg=>reg.showNotification('תזכורת: '+r.title,opts)).catch(()=>{try{new Notification('תזכורת: '+r.title,opts)}catch(e){}});
+    else new Notification('תזכורת: '+r.title,opts);
+  }catch(e){}
+}
+function dueCheck(){
+  if($('#modal').firstChild)return;
+  const r=dueNow();if(!r)return;
+  const k=r.id+'|'+remKey(r);if(remShown===k)return;remShown=k;
+  notifySys(r);lastFocus=document.activeElement;
+  $('#modal').innerHTML=`<div class="scrim"></div><div class="dlg" role="alertdialog" aria-modal="true" aria-label="תזכורת"><div class="muted" style="font-size:13px">תזכורת · ${esc(whoLabel(r.who||'both'))}</div>
+    <h2 style="margin:4px 0 6px">${esc(r.title)}</h2><p class="muted" style="margin:0 0 18px">${esc(fmtDate(r.date))}${r.time?' · '+esc(r.time):''}${r.notes?'<br>'+esc(r.notes):''}</p>
+    <div class="actions"><button class="btn" data-a="rem-done" data-id="${esc(r.id)}" type="button">בוצע</button><button class="btn ghost" data-a="rem-snooze" data-id="${esc(r.id)}" type="button">הזכירו לי בעוד שעה</button><button class="btn ghost" data-a="rem-dismiss" data-id="${esc(r.id)}" type="button">סגירה</button></div></div>`;
+}
+const remAfter=()=>{remShown=null;closeModal();setTimeout(dueCheck,300)};
 
 /* ---------- categories dialog ---------- */
 function catsDialog(){
@@ -950,6 +980,10 @@ const A={
   'rem-filter':d=>{ui.rf=d.v;renderAll()},
   'rem-sfilter':d=>{ui.rs=d.v;renderAll()},
   'open-rems':()=>sheetGo({kind:'reminders'}),
+  'rem-done':d=>{patchDoc('reminders',d.id,{done:true});remAfter()},
+  'rem-snooze':d=>{const r=S.reminders.find(x=>x.id===d.id),a=ackGet();if(r){a[r.id]={key:remKey(r),until:Date.now()+36e5};ackSet(a)}remAfter()},
+  'rem-dismiss':d=>{const r=S.reminders.find(x=>x.id===d.id),a=ackGet();if(r){a[r.id]={key:remKey(r),until:0};ackSet(a)}remAfter()},
+  'enable-notif':()=>{try{Notification.requestPermission().then(()=>renderAll())}catch(e){}},
   'pick-bg':()=>$('#bgfile').click(),
   'rm-bg':removeBg,
   iam:async d=>{const m=myEmail();if(!m)return;const o=d.k==='a'?{emailA:m}:{emailB:m};
@@ -1027,6 +1061,7 @@ function startData(){
 }
 async function init(){
   route();
+  setInterval(dueCheck,30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)dueCheck()});
   if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
   const cfg=window.FIREBASE_CONFIG;
   if(typeof firebase==='undefined'||!cfg||!cfg.apiKey||/^PASTE/i.test(cfg.apiKey)){
